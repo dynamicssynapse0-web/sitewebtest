@@ -22,22 +22,52 @@ export const LIVE_DURATION_OPTIONS = [
   { value: '0', label: 'Permanent (jusqu’au prochain direct)' },
 ];
 
+const LIVE_DURATION_VALUES = LIVE_DURATION_OPTIONS.map((option) =>
+  Number(option.value)
+);
+
+// Repli pour une table non migrée : la durée est encodée dans le slug
+// (`live-photo-15`, `live-photo-0`, etc.). `uniqueSlug` peut ajouter -2, -3…
+export function liveMinutesFromSlug(slug) {
+  const match = String(slug || '').match(/^live-photo-(\d+)(?:-\d+)?$/i);
+  if (!match) return null;
+  const minutes = Number(match[1]);
+  return LIVE_DURATION_VALUES.includes(minutes) ? minutes : null;
+}
+
 function timestamp(value) {
   const parsed = Date.parse(String(value || ''));
   return Number.isNaN(parsed) ? 0 : parsed;
 }
 
-function expiryTimestamp(row) {
-  if (!row?.expires_at) return null;
-  const parsed = Date.parse(String(row.expires_at));
-  return Number.isNaN(parsed) ? null : parsed;
+function resolveLiveMinutes(row) {
+  const stored = Number(row?.display_minutes);
+  if (LIVE_DURATION_VALUES.includes(stored)) return stored;
+  const encoded = liveMinutesFromSlug(row?.slug);
+  if (encoded !== null) return encoded;
+  // Ancienne ligne sans métadonnée : pas d'expiration => permanente.
+  return row?.expires_at ? LIVE_DEFAULT_MINUTES : 0;
 }
 
-// Un direct est « en cours » tant qu'il n'a pas expiré. Les anciennes lignes
-// sans expires_at restent permanentes (compatibilité avec la 1re version).
+// L'expiration vient de la colonne dédiée quand elle existe. Sinon, on la
+// recalcule depuis updated_at et la durée encodée dans le slug. Une ligne très
+// ancienne sans aucune métadonnée reste permanente (1re version de la table).
+function resolveLiveExpiry(row) {
+  if (row?.expires_at) return String(row.expires_at);
+  const minutes = liveMinutesFromSlug(row?.slug);
+  if (minutes === null) return '';
+  if (minutes === 0) return LIVE_PERMANENT_EXPIRES_AT;
+  const base = Date.parse(String(row?.updated_at || row?.created_at || ''));
+  if (Number.isNaN(base)) return '';
+  return new Date(base + minutes * 60_000).toISOString();
+}
+
+// Un direct est « en cours » tant qu'il n'a pas expiré.
 export function isCurrentLiveRow(row, now = Date.now()) {
-  const expiry = expiryTimestamp(row);
-  return expiry === null || expiry > now;
+  const raw = resolveLiveExpiry(row);
+  if (!raw) return true;
+  const expiry = Date.parse(raw);
+  return Number.isNaN(expiry) || expiry > now;
 }
 
 // Décode les images quelle que soit la forme stockée (tableau, JSON doublement
@@ -65,8 +95,8 @@ function mapLiveRow(row) {
     alt: String(row.alt || LIVE_DEFAULT_ALT),
     createdAt: String(row.created_at || ''),
     updatedAt: String(row.updated_at || ''),
-    expiresAt: String(row.expires_at || ''),
-    displayMinutes: Number(row.display_minutes) || LIVE_DEFAULT_MINUTES,
+    expiresAt: resolveLiveExpiry(row),
+    displayMinutes: resolveLiveMinutes(row),
   };
 }
 
@@ -90,19 +120,20 @@ export async function getLivePhotos() {
         timestamp(a.updated_at || a.created_at)
     )[0];
 
+  const current = currentRow ? mapLiveRow(currentRow) : null;
   const archiveRows = withImages
     .filter((row) => !currentRow || String(row.id) !== String(currentRow.id))
     .slice(0, LIVE_ARCHIVE_LIMIT)
     .map(mapLiveRow);
 
   return {
-    current: currentRow ? mapLiveRow(currentRow) : null,
+    current,
     archive: archiveRows,
-    images: currentRow ? parseLiveImages(currentRow, currentRow.title) : [],
-    title: currentRow?.title || LIVE_DEFAULT_TITLE,
-    alt: currentRow?.alt || LIVE_DEFAULT_ALT,
-    updatedAt: currentRow?.updated_at || '',
-    createdAt: currentRow?.created_at || '',
-    expiresAt: currentRow?.expires_at || '',
+    images: current ? current.images : [],
+    title: current?.title || LIVE_DEFAULT_TITLE,
+    alt: current?.alt || LIVE_DEFAULT_ALT,
+    updatedAt: current?.updatedAt || '',
+    createdAt: current?.createdAt || '',
+    expiresAt: current?.expiresAt || '',
   };
 }

@@ -72,3 +72,8 @@ begin
     alter publication supabase_realtime add table public.live_bilderfassung;
   end if;
 end $$;
+
+-- PostgREST met sa définition en cache : après une migration, sans ce signal,
+-- les écritures échouent avec « Could not find the 'display_minutes' column
+-- ... in the schema cache » jusqu'au rechargement du schéma.
+notify pgrst, 'reload schema';

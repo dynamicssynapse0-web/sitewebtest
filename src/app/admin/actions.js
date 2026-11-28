@@ -535,6 +535,35 @@ export async function deleteVitrine(id) {
 
 // Live Photo : 4 photos maximum par direct, durée d'affichage contrôlée côté
 // serveur. Les directs expirés restent en base et alimentent l'historique.
+function isMissingLiveColumnError(error) {
+  const message = String(error?.message || '');
+  return (
+    /Could not find the '[^']+' column of 'live_bilderfassung'/i.test(message) ||
+    /schema cache/i.test(message)
+  );
+}
+
+// Une table créée avant l'ajout des colonnes de durée peut encore être visible
+// côté PostgREST. On détecte les colonnes réellement disponibles pour ne pas
+// bloquer la publication d'un direct.
+async function liveSchemaColumns(supabase) {
+  const columns = ['display_minutes', 'expires_at', 'updated_at'];
+  const checks = await Promise.all(
+    columns.map(async (column) => {
+      try {
+        const { error } = await supabase
+          .from(LIVE_TABLE)
+          .select(column)
+          .limit(0);
+        return [column, !error || !isMissingLiveColumnError(error)];
+      } catch {
+        return [column, true];
+      }
+    })
+  );
+  return Object.fromEntries(checks);
+}
+
 export async function saveLiveImage(row) {
   try {
     const plainRow = toPlainJson(row);
@@ -567,20 +596,51 @@ export async function saveLiveImage(row) {
         ? LIVE_PERMANENT_EXPIRES_AT
         : new Date(Date.now() + displayMinutes * 60_000).toISOString();
 
-    return saveItem(LIVE_TABLE, {
+    const supabase = await getServerSupabase();
+    const columns = supabase
+      ? await liveSchemaColumns(supabase)
+      : { display_minutes: true, expires_at: true, updated_at: true };
+    const legacyDuration =
+      columns.display_minutes === false || columns.expires_at === false;
+
+    // Sans colonnes de durée, on encode la durée dans le slug :
+    // `live-photo-15`, `live-photo-0`, etc. La lecture la reconstruit.
+    const desiredSlug = legacyDuration
+      ? `${LIVE_DEFAULT_TITLE}-${displayMinutes}`
+      : plainRow.id && plainRow.slug
+        ? plainRow.slug
+        : LIVE_DEFAULT_TITLE;
+
+    const payload = {
       ...plainRow,
       title,
-      slug:
-        plainRow.id && plainRow.slug
-          ? slugify(plainRow.slug)
-          : slugify(LIVE_DEFAULT_TITLE),
+      slug: slugify(desiredSlug),
       alt: String(plainRow.alt || '').trim() || LIVE_DEFAULT_ALT,
       // La table ne contient que `images` : aucun champ `image` / `image_url`.
       images,
       display_minutes: displayMinutes,
       expires_at: expiresAt,
       updated_at: new Date().toISOString(),
-    });
+    };
+    if (columns.display_minutes === false) delete payload.display_minutes;
+    if (columns.expires_at === false) delete payload.expires_at;
+    if (columns.updated_at === false) delete payload.updated_at;
+
+    const result = await saveItem(LIVE_TABLE, payload);
+    if (
+      !result.ok &&
+      /Could not find the '(display_minutes|expires_at)' column|schema cache/i.test(
+        result.error
+      )
+    ) {
+      return failure(
+        new Error(
+          'Schéma Supabase obsolète : rechargez-le avec NOTIFY pgrst, \'reload schema\'.'
+        )
+      );
+    }
+
+    return result;
   } catch (error) {
     return failure(error);
   }
