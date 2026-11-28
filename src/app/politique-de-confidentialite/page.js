@@ -3,7 +3,7 @@ import LegalPage, { legalMetadata } from '@/components/LegalPage';
 const page = {
   title: 'Politique de confidentialité',
   description:
-    'Comment Bilderfassung traite les données personnelles : mesure d’audience interne, formulaires, liens WhatsApp et droits de contact.',
+    'Comment Bilderfassung traite les données personnelles : mesure d’audience interne, visiteurs en temps réel, formulaires, liens WhatsApp et droits de contact.',
   path: '/politique-de-confidentialite',
   intro:
     'Bilderfassung – L’œil du sport attache de l’importance à la protection de vos données personnelles. Cette page explique quelles informations sont traitées lors de votre visite, pourquoi et comment nous contacter pour exercer vos droits.',
@@ -19,6 +19,13 @@ const page = {
       paragraphs: [
         'Le site utilise un compteur de pages vues interne, sans cookie ni script publicitaire tiers. Lors de la consultation d’une page, seuls son chemin (par exemple /galerie) et la date de la visite sont enregistrés. Les pages d’administration sont exclues de cette mesure.',
         'Afin d’éviter de gonfler les chiffres lors des rafraîchissements, une seule vue par page et par jour est comptée pour un même navigateur : cette information est conservée dans le stockage local (localStorage) de votre navigateur. Vous pouvez la supprimer à tout moment en effaçant les données de navigation du site.',
+      ],
+    },
+    {
+      heading: 'Compteur de visiteurs en temps réel',
+      paragraphs: [
+        'Un compteur affiche en direct le nombre de personnes en ligne sur le site et sur la page consultée. Il utilise la fonctionnalité « Presence » de Supabase Realtime : un identifiant aléatoire temporaire est créé dans votre navigateur le temps que l’onglet soit ouvert, puis supprimé à la fermeture de la page.',
+        'Cet identifiant n’est ni enregistré dans une base de données, ni relié à votre personne, et aucun cookie n’est utilisé. Le compteur reflète uniquement les connexions actives, sans historique de navigation. Les pages d’administration en sont exclues.',
       ],
     },
     {

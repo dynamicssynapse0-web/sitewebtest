@@ -5,6 +5,7 @@ import Footer from '@/components/Footer';
 import ImageProtection from '@/components/ImageProtection';
 import Navbar from '@/components/Navbar';
 import PartnerStrip from '@/components/PartnerStrip';
+import VisitorCounter from '@/components/VisitorCounter';
 import { getActiveSportDisciplines } from '@/lib/categoriesSport';
 import { getAllInternationalCompetitions } from '@/lib/internationalCompetitions';
 import {
@@ -63,6 +64,7 @@ export default async function RootLayout({ children }) {
       <body className={inter.className}>
         <Analytics />
         <ImageProtection />
+        <VisitorCounter />
         <Navbar
           sportsMenu={sportsMenu}
           competitionsMenu={competitionsMenu}
