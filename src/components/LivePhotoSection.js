@@ -11,6 +11,33 @@ import WhatsAppPhotoButton from './WhatsAppPhotoButton';
 import { getBrowserSupabase } from '@/lib/supabase/client';
 import { LIVE_TABLE } from '@/lib/livePhoto';
 
+function normalizePhotos(images = [], fallback = 'Live Photo') {
+  const list = Array.isArray(images) ? images : [];
+  return list
+    .map((image, position) => {
+      const value = typeof image === 'string' ? { src: image } : image || {};
+      return {
+        src: value.src || value.url || value.path || '',
+        alt: value.alt || `${fallback} — photo ${position + 1}`,
+        legend: value.legend || value.title || fallback,
+        credit: value.credit || 'Aubin Simo',
+      };
+    })
+    .filter((photo) => photo.src);
+}
+
+function formatDate(value) {
+  if (!value) return '';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  return new Intl.DateTimeFormat('fr-FR', {
+    day: 'numeric',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(date);
+}
+
 function tileClass(position, count) {
   const base =
     'group relative shrink-0 snap-center overflow-hidden rounded-2xl border border-white/10 bg-slate-900 text-left shadow-xl transition-all duration-500 hover:-translate-y-1 hover:border-red-500/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-400 w-[82%] sm:w-auto';
@@ -31,33 +58,50 @@ export default function LivePhotoSection({ live }) {
   const [index, setIndex] = useState(-1);
   const [fresh, setFresh] = useState(false);
 
-  const photos = useMemo(() => {
-    const list = Array.isArray(live?.images) ? live.images : [];
-    return list
-      .map((image, position) => {
-        const value = typeof image === 'string' ? { src: image } : image || {};
-        return {
-          src: value.src || value.url || value.path || '',
-          alt: value.alt || `Live Photo — photo ${position + 1}`,
-          legend: value.legend || value.title || 'Live Photo',
-          credit: value.credit || 'Aubin Simo',
-        };
-      })
-      .filter((photo) => photo.src);
+  const currentPhotos = useMemo(
+    () => normalizePhotos(live?.current?.images),
+    [live]
+  );
+
+  // Chaque direct archivé garde son décalage dans le lightbox commun.
+  const archiveGroups = useMemo(() => {
+    const groups = (live?.archive || []).map((drop) => ({
+      ...drop,
+      photos: normalizePhotos(drop.images, 'Direct précédent'),
+    }));
+    return groups.map((group, position) => ({
+      ...group,
+      offset: groups
+        .slice(0, position)
+        .reduce((total, previous) => total + previous.photos.length, 0),
+    }));
   }, [live]);
 
-  const updatedLabel = useMemo(() => {
-    const raw = live?.updatedAt || live?.createdAt;
-    if (!raw) return 'à l’instant';
-    const date = new Date(raw);
-    if (Number.isNaN(date.getTime())) return 'à l’instant';
-    return new Intl.DateTimeFormat('fr-FR', {
-      day: 'numeric',
-      month: 'short',
-      hour: '2-digit',
-      minute: '2-digit',
-    }).format(date);
-  }, [live]);
+  const archivePhotos = useMemo(
+    () => archiveGroups.flatMap((group) => group.photos),
+    [archiveGroups]
+  );
+
+  const allPhotos = useMemo(
+    () => [...currentPhotos, ...archivePhotos],
+    [currentPhotos, archivePhotos]
+  );
+
+  // Le serveur a déjà écarté les directs expirés. Le timer ne sert qu'à
+  // déclencher le rafraîchissement au moment exact de l'expiration.
+  useEffect(() => {
+    const raw = live?.current?.expiresAt;
+    if (!raw) return undefined;
+
+    const remaining = Date.parse(raw) - Date.now();
+    // setTimeout dépasse 24 jours : on ignore les directs permanents / très longs.
+    if (!Number.isFinite(remaining) || remaining <= 0 || remaining > 2147483000) {
+      return undefined;
+    }
+
+    const timer = window.setTimeout(() => router.refresh(), remaining + 1000);
+    return () => window.clearTimeout(timer);
+  }, [live, router]);
 
   // Le vrai direct : dès qu'une ligne change, on rafraîchit le payload RSC de
   // la page. L'ISR 60 s de l'accueil reste le repli si Realtime est désactivé.
@@ -90,14 +134,20 @@ export default function LivePhotoSection({ live }) {
 
   // Une photo supprimée entre deux rafraîchissements ne doit pas laisser le
   // lightbox ouvert sur un index devenu invalide.
-  if (index >= photos.length) setIndex(-1);
+  if (index >= allPhotos.length) setIndex(-1);
 
-  const slides = photos.map((photo) => ({
+  const slides = allPhotos.map((photo) => ({
     src: photo.src,
     alt: photo.alt,
     title: photo.legend,
     description: `${photo.credit} · Live Photo`,
   }));
+
+  const currentLabel = live?.current
+    ? Number(live.current.displayMinutes) === 0
+      ? 'permanent'
+      : `expire ${formatDate(live.current.expiresAt)}`
+    : 'direct terminé';
 
   return (
     <section
@@ -131,7 +181,11 @@ export default function LivePhotoSection({ live }) {
             aria-live="polite"
             className="rounded-full border border-white/15 bg-white/5 px-4 py-2 text-xs font-semibold text-blue-100"
           >
-            {photos.length} photo{photos.length > 1 ? 's' : ''} · {updatedLabel}
+            {currentPhotos.length} photo{currentPhotos.length > 1 ? 's' : ''} ·{' '}
+            {currentLabel}
+            {archiveGroups.length > 0
+              ? ` · ${archiveGroups.length} direct${archiveGroups.length > 1 ? 's' : ''} précédent${archiveGroups.length > 1 ? 's' : ''}`
+              : ''}
           </div>
         </header>
 
@@ -144,32 +198,35 @@ export default function LivePhotoSection({ live }) {
           </p>
         ) : null}
 
-        {photos.length === 0 ? (
+        {currentPhotos.length === 0 ? (
           <div className="rounded-3xl border border-white/10 bg-white/5 px-6 py-12 text-center">
             <p className="text-lg font-bold text-white">
-              Le direct est calme pour le moment.
+              Le direct du moment est terminé.
             </p>
             <p className="mx-auto mt-2 max-w-md text-sm leading-6 text-blue-100/70">
-              Les prochaines photos arrivent bientôt. En attendant, contactez
-              Aubin Simo pour commander vos images.
+              {archiveGroups.length > 0
+                ? 'Retrouvez les directs précédents juste en dessous. Le prochain arrive bientôt.'
+                : 'Les prochaines photos arrivent bientôt. En attendant, contactez Aubin Simo pour commander vos images.'}
             </p>
-            <WhatsAppPhotoButton
-              message="Bonjour Aubin Simo, je souhaite être informé des prochaines photos du Live Photo."
-              label="Contacter sur WhatsApp · 676 97 88 78"
-              className="mt-6 inline-flex rounded-full bg-green-500 px-6 py-3 text-sm font-bold text-white transition hover:bg-green-600"
-            />
+            {archiveGroups.length === 0 ? (
+              <WhatsAppPhotoButton
+                message="Bonjour Aubin Simo, je souhaite être informé des prochaines photos du Live Photo."
+                label="Contacter sur WhatsApp · 676 97 88 78"
+                className="mt-6 inline-flex rounded-full bg-green-500 px-6 py-3 text-sm font-bold text-white transition hover:bg-green-600"
+              />
+            ) : null}
           </div>
         ) : (
           <>
             <div className="flex snap-x snap-mandatory gap-4 overflow-x-auto pb-3 sm:grid sm:grid-cols-2 sm:overflow-visible lg:grid-cols-4">
-              {photos.map((photo, position) => (
+              {currentPhotos.map((photo, position) => (
                 <button
                   key={`${photo.src}-${position}`}
                   type="button"
                   data-image-protect
                   onClick={() => setIndex(position)}
-                  aria-label={`Ouvrir la photo ${position + 1} sur ${photos.length} : ${photo.legend}`}
-                  className={tileClass(position, photos.length)}
+                  aria-label={`Ouvrir la photo ${position + 1} sur ${currentPhotos.length} : ${photo.legend}`}
+                  className={tileClass(position, currentPhotos.length)}
                 >
                   <Image
                     src={photo.src}
@@ -201,6 +258,63 @@ export default function LivePhotoSection({ live }) {
             </p>
           </>
         )}
+
+        {archiveGroups.length > 0 ? (
+          <div className="mt-12 border-t border-white/10 pt-8">
+            <div className="flex flex-wrap items-end justify-between gap-2">
+              <div>
+                <h3 className="text-lg font-bold text-white">Derniers directs</h3>
+                <p className="mt-1 text-xs leading-5 text-blue-200/60">
+                  Les publications précédentes restent disponibles après
+                  expiration.
+                </p>
+              </div>
+              <span className="text-xs font-semibold text-blue-200/60">
+                {archiveGroups.length} direct
+                {archiveGroups.length > 1 ? 's' : ''}
+              </span>
+            </div>
+
+            <div className="mt-5 space-y-5">
+              {archiveGroups.map((group) => (
+                <div key={group.id || group.createdAt}>
+                  <p className="mb-2 text-xs font-semibold text-blue-200/70">
+                    {formatDate(group.createdAt) || 'Direct précédent'} ·{' '}
+                    {group.photos.length} photo{group.photos.length > 1 ? 's' : ''}
+                  </p>
+                  <div className="flex gap-2 overflow-x-auto pb-1">
+                    {group.photos.map((photo, position) => (
+                      <button
+                        key={`${group.id}-${photo.src}-${position}`}
+                        type="button"
+                        data-image-protect
+                        onClick={() =>
+                          setIndex(
+                            currentPhotos.length + group.offset + position
+                          )
+                        }
+                        aria-label={`Ouvrir une photo du direct du ${formatDate(group.createdAt)}`}
+                        className="group relative h-24 w-32 shrink-0 overflow-hidden rounded-xl border border-white/10 bg-slate-900 transition hover:border-red-500/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-400"
+                      >
+                        <Image
+                          src={photo.src}
+                          alt={photo.alt}
+                          fill
+                          sizes="128px"
+                          className="object-cover transition-transform duration-500 group-hover:scale-105"
+                        />
+                        <span className="absolute inset-0 bg-gradient-to-t from-blue-950/70 to-transparent" />
+                        <span className="absolute bottom-1 left-2 text-[10px] font-bold text-white">
+                          {String(position + 1).padStart(2, '0')}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        ) : null}
       </div>
 
       <Lightbox
@@ -229,15 +343,15 @@ export default function LivePhotoSection({ live }) {
           },
         }}
         render={{
-          buttonPrev: photos.length > 1 ? undefined : () => null,
-          buttonNext: photos.length > 1 ? undefined : () => null,
+          buttonPrev: allPhotos.length > 1 ? undefined : () => null,
+          buttonNext: allPhotos.length > 1 ? undefined : () => null,
         }}
       />
 
-      {index >= 0 && photos[index] ? (
+      {index >= 0 && allPhotos[index] ? (
         <WhatsAppPhotoButton
-          message={`Bonjour Aubin Simo, je souhaite commander cette photo du Live Photo : ${photos[index].legend}.`}
-          imageUrl={photos[index].src}
+          message={`Bonjour Aubin Simo, je souhaite commander cette photo du Live Photo : ${allPhotos[index].legend}.`}
+          imageUrl={allPhotos[index].src}
           label="Commander cette photo sur WhatsApp"
           className="fixed bottom-20 right-4 z-[10001] rounded-full bg-green-500 px-5 py-2.5 text-sm font-bold text-white shadow-xl transition hover:bg-green-600 sm:bottom-5 sm:right-5"
         />

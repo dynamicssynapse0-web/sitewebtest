@@ -23,7 +23,10 @@ import { SUPABASE_MEDIA_BUCKET } from '@/lib/supabase/config';
 import {
   countLiveImages,
   LIVE_DEFAULT_ALT,
+  LIVE_DEFAULT_MINUTES,
   LIVE_DEFAULT_TITLE,
+  LIVE_DURATION_OPTIONS,
+  LIVE_PERMANENT_EXPIRES_AT,
   LIVE_TABLE,
   MAX_LIVE_IMAGES,
 } from '@/lib/livePhoto';
@@ -530,8 +533,8 @@ export async function deleteVitrine(id) {
   return deleteItem('vitrine_items', id);
 }
 
-// Live Photo : une seule publication visible, 4 photos maximum. Le contrôle
-// est répété côté serveur pour ne pas dépendre du seul formulaire admin.
+// Live Photo : 4 photos maximum par direct, durée d'affichage contrôlée côté
+// serveur. Les directs expirés restent en base et alimentent l'historique.
 export async function saveLiveImage(row) {
   try {
     const plainRow = toPlainJson(row);
@@ -552,6 +555,18 @@ export async function saveLiveImage(row) {
       throw new Error('Aucune image exploitable dans la sélection.');
     }
 
+    const allowedMinutes = LIVE_DURATION_OPTIONS.map((option) =>
+      Number(option.value)
+    );
+    const requestedMinutes = Number(plainRow.display_minutes);
+    const displayMinutes = allowedMinutes.includes(requestedMinutes)
+      ? requestedMinutes
+      : LIVE_DEFAULT_MINUTES;
+    const expiresAt =
+      displayMinutes === 0
+        ? LIVE_PERMANENT_EXPIRES_AT
+        : new Date(Date.now() + displayMinutes * 60_000).toISOString();
+
     return saveItem(LIVE_TABLE, {
       ...plainRow,
       title,
@@ -562,6 +577,8 @@ export async function saveLiveImage(row) {
       alt: String(plainRow.alt || '').trim() || LIVE_DEFAULT_ALT,
       // La table ne contient que `images` : aucun champ `image` / `image_url`.
       images,
+      display_minutes: displayMinutes,
+      expires_at: expiresAt,
       updated_at: new Date().toISOString(),
     });
   } catch (error) {

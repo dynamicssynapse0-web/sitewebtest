@@ -18,7 +18,11 @@ import {
   MAX_CATEGORY_IMAGES,
   parseImagesField,
 } from '@/lib/categoriesSport';
-import { MAX_LIVE_IMAGES } from '@/lib/livePhoto';
+import {
+  LIVE_DEFAULT_MINUTES,
+  LIVE_DURATION_OPTIONS,
+  MAX_LIVE_IMAGES,
+} from '@/lib/livePhoto';
 import {
   deleteCategorySport,
   deleteEvent,
@@ -64,7 +68,16 @@ const SECTIONS = [
     hint: 'live_bilderfassung · 4 photos max · direct accueil',
     icon: '🔴',
     multiple: true,
-    fields: [],
+    fields: [
+      {
+        name: 'display_minutes',
+        label: 'Durée d’affichage',
+        type: 'select',
+        options: LIVE_DURATION_OPTIONS,
+        defaultValue: String(LIVE_DEFAULT_MINUTES),
+        required: true,
+      },
+    ],
   },
   {
     key: 'international',
@@ -284,7 +297,9 @@ function emptyForm(section) {
   };
   section.fields.forEach((field) => {
     form[field.name] =
-      field.type === 'checkbox' ? section.key === 'ads' && field.name === 'active' : '';
+      field.type === 'checkbox'
+        ? section.key === 'ads' && field.name === 'active'
+        : field.defaultValue ?? '';
   });
   return form;
 }
@@ -326,7 +341,12 @@ function rowToForm(section, row) {
         raw === true ||
         ['true', '1', 'oui'].includes(String(raw ?? '').toLowerCase());
     } else if (field.type === 'number') form[field.name] = Number(raw) || 0;
-    else if (raw !== null && typeof raw === 'object') {
+    else if (field.type === 'select') {
+      form[field.name] =
+        raw === null || raw === undefined || raw === ''
+          ? field.defaultValue ?? ''
+          : String(raw);
+    } else if (raw !== null && typeof raw === 'object') {
       form[field.name] = JSON.stringify(raw);
     } else form[field.name] = raw ?? '';
   });
@@ -411,12 +431,25 @@ function existingOptions(section, items) {
   }
 
   if (section.key === 'live_image') {
-    return (items.live_image || []).map((row) => ({
-      value: existingKey(row),
-      label: `Live Photo — ${
-        toIsoDate(row.updated_at || row.created_at) || safeText(row.slug) || 'sans date'
-      }`,
-    }));
+    return (items.live_image || []).map((row) => {
+      const rawMinutes = row.display_minutes;
+      const minutes = Number(rawMinutes);
+      const duree =
+        rawMinutes === null ||
+        rawMinutes === undefined ||
+        rawMinutes === '' ||
+        !Number.isFinite(minutes)
+          ? `${LIVE_DEFAULT_MINUTES} min`
+          : minutes === 0
+            ? 'permanent'
+            : `${minutes} min`;
+      return {
+        value: existingKey(row),
+        label: `Live Photo — ${
+          toIsoDate(row.updated_at || row.created_at) || safeText(row.slug) || 'sans date'
+        } · ${duree}`,
+      };
+    });
   }
 
   if (section.key !== 'images_sport') {
@@ -521,8 +554,20 @@ function itemSubtitle(section, row, clicks = 0) {
     const count = normalizeImages(
       parseImagesField(row.images ?? row.photos ?? row.image ?? row.image_url)
     ).length;
+    const rawMinutes = row.display_minutes;
+    const minutes = Number(rawMinutes);
+    const duree =
+      rawMinutes === null ||
+      rawMinutes === undefined ||
+      rawMinutes === '' ||
+      !Number.isFinite(minutes)
+        ? ''
+        : minutes === 0
+          ? 'permanent'
+          : `${minutes} min`;
     return [
       `${count} photo${count > 1 ? 's' : ''} / ${MAX_LIVE_IMAGES}`,
+      duree,
       toIsoDate(row.updated_at || row.created_at),
     ]
       .filter(Boolean)
@@ -1105,6 +1150,7 @@ export default function AdminDashboard({ email, initial }) {
           alt:
             String(form._alt || '').trim() ||
             'Aubin Simo - Bilderfassung Live Photo',
+          display_minutes: Number(form.display_minutes) || LIVE_DEFAULT_MINUTES,
           images: allImages,
         };
       } else {
@@ -1414,7 +1460,7 @@ export default function AdminDashboard({ email, initial }) {
                   </select>
                   <p className="mt-1 text-xs text-gray-500">
                     {activeSection.key === 'live_image'
-                      ? 'Le direct affiché sur l’accueil est repris avec ses photos : ajoutez-en, retirez-en puis publiez. « Créer un nouveau direct » remplace le direct en cours.'
+                      ? 'Choisissez la durée d’affichage (15 min par défaut) puis publiez vos 4 photos. Le direct reste en une jusqu’à expiration, puis l’accueil affiche les directs précédents. « Créer un nouveau direct » garde l’historique.'
                       : activeSection.key === 'images_sport'
                       ? 'Les disciplines publiées et les sports de base sont proposés. La sélection pré-remplit le titre, la couverture, les photos et la description.'
                       : activeSection.key === 'categories_sport'
