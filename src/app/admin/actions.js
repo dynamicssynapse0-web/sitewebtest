@@ -560,9 +560,8 @@ export async function saveLiveImage(row) {
           ? slugify(plainRow.slug)
           : slugify(LIVE_DEFAULT_TITLE),
       alt: String(plainRow.alt || '').trim() || LIVE_DEFAULT_ALT,
+      // La table ne contient que `images` : aucun champ `image` / `image_url`.
       images,
-      image: images[0].src,
-      image_url: images[0].src,
       updated_at: new Date().toISOString(),
     });
   } catch (error) {
