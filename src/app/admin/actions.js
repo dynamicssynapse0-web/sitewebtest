@@ -17,13 +17,21 @@ import {
   canonicalTableName,
   resolveTable,
 } from '@/lib/supabase/tables';
-import { slugify } from '@/lib/supabase/records';
+import { normalizeImages, slugify } from '@/lib/supabase/records';
 import { errorText, toPlainJson } from '@/lib/supabase/serialization';
 import { SUPABASE_MEDIA_BUCKET } from '@/lib/supabase/config';
+import {
+  countLiveImages,
+  LIVE_DEFAULT_ALT,
+  LIVE_DEFAULT_TITLE,
+  LIVE_TABLE,
+  MAX_LIVE_IMAGES,
+} from '@/lib/livePhoto';
 
 const ALLOWED_TABLES = new Set([
   'articles',
   ARTICLES_TABLE,
+  LIVE_TABLE,
   ...PROJECT_TABLE_NAMES,
 ]);
 
@@ -520,6 +528,50 @@ export async function saveVitrine(row) {
 
 export async function deleteVitrine(id) {
   return deleteItem('vitrine_items', id);
+}
+
+// Live Photo : une seule publication visible, 4 photos maximum. Le contrôle
+// est répété côté serveur pour ne pas dépendre du seul formulaire admin.
+export async function saveLiveImage(row) {
+  try {
+    const plainRow = toPlainJson(row);
+    const count = countLiveImages(plainRow);
+    if (count === 0) {
+      throw new Error('Ajoutez au moins une photo pour publier le direct.');
+    }
+    if (count > MAX_LIVE_IMAGES) {
+      throw new Error(`${MAX_LIVE_IMAGES} photos maximum pour le direct.`);
+    }
+
+    const title = String(plainRow.title || '').trim() || LIVE_DEFAULT_TITLE;
+    const decoded = parseImagesField(
+      plainRow.images ?? plainRow.photos ?? plainRow.image ?? plainRow.image_url
+    );
+    const images = normalizeImages(decoded, title).slice(0, MAX_LIVE_IMAGES);
+    if (images.length === 0) {
+      throw new Error('Aucune image exploitable dans la sélection.');
+    }
+
+    return saveItem(LIVE_TABLE, {
+      ...plainRow,
+      title,
+      slug:
+        plainRow.id && plainRow.slug
+          ? slugify(plainRow.slug)
+          : slugify(LIVE_DEFAULT_TITLE),
+      alt: String(plainRow.alt || '').trim() || LIVE_DEFAULT_ALT,
+      images,
+      image: images[0].src,
+      image_url: images[0].src,
+      updated_at: new Date().toISOString(),
+    });
+  } catch (error) {
+    return failure(error);
+  }
+}
+
+export async function deleteLiveImage(id) {
+  return deleteItem(LIVE_TABLE, id);
 }
 
 // Publicité : validation stricte de l'emplacement et du lien sortant avant

@@ -1,0 +1,62 @@
+-- Table du « Live Photo » affiché sur la page d'accueil.
+-- À exécuter dans le SQL Editor Supabase.
+-- Un seul direct publique : 4 photos maximum, remplacées à chaque publication.
+-- Les Server Actions vérifient le rôle admin ; RLS n'est que la couche de base.
+
+-- 1. Table
+create table if not exists public.live_bilderfassung (
+  id uuid primary key default gen_random_uuid(),
+  slug text unique,
+  title text not null default 'Live Photo',
+  images jsonb not null default '[]'::jsonb,
+  alt text not null default '',
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create index if not exists live_bilderfassung_created_at_idx
+  on public.live_bilderfassung (created_at desc);
+create index if not exists live_bilderfassung_updated_at_idx
+  on public.live_bilderfassung (updated_at desc);
+
+-- 2. Sécurité
+alter table public.live_bilderfassung enable row level security;
+
+drop policy if exists "Lecture publique du direct photo" on public.live_bilderfassung;
+create policy "Lecture publique du direct photo"
+  on public.live_bilderfassung for select
+  to anon, authenticated
+  using (true);
+
+drop policy if exists "Création du direct photo" on public.live_bilderfassung;
+create policy "Création du direct photo"
+  on public.live_bilderfassung for insert
+  to authenticated
+  with check (true);
+
+drop policy if exists "Modification du direct photo" on public.live_bilderfassung;
+create policy "Modification du direct photo"
+  on public.live_bilderfassung for update
+  to authenticated
+  using (true)
+  with check (true);
+
+drop policy if exists "Suppression du direct photo" on public.live_bilderfassung;
+create policy "Suppression du direct photo"
+  on public.live_bilderfassung for delete
+  to authenticated
+  using (true);
+
+-- 3. Temps réel : le navigateur reçoit les changements et rafraîchit l'accueil.
+do $$
+begin
+  if not exists (
+    select 1
+    from pg_publication_tables
+    where pubname = 'supabase_realtime'
+      and schemaname = 'public'
+      and tablename = 'live_bilderfassung'
+  ) then
+    alter publication supabase_realtime add table public.live_bilderfassung;
+  end if;
+end $$;

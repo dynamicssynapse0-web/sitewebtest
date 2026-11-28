@@ -10,6 +10,7 @@ import { safeText, toPlainJson, toPlainRows } from '@/lib/supabase/serialization
 import { hasValidTitle } from '@/lib/supabase/records';
 import { isCategorySportRow } from '@/lib/categoriesSport';
 import { getAdClickCounts } from '@/lib/ads';
+import { LIVE_TABLE } from '@/lib/livePhoto';
 
 function isArticleOfType(type) {
   return (row) =>
@@ -25,6 +26,7 @@ const EMPTY_ITEMS = {
   images_sport: [],
   categories_sport: [],
   sportif: [],
+  live_image: [],
   moment_fort: [],
   portrait_exclusif: [],
   ads: [],
@@ -62,6 +64,7 @@ async function fetchAllItems() {
       imagesSportTable,
       categoriesSportTable,
       sportifsTable,
+      liveTable,
       vitrineTable,
       adsTable,
     ] = await Promise.all([
@@ -69,6 +72,7 @@ async function fetchAllItems() {
       resolveTable(supabase, 'images_sport'),
       resolveTable(supabase, 'categories_sport'),
       resolveTable(supabase, 'sportifs_semaine'),
+      resolveTable(supabase, LIVE_TABLE),
       resolveTable(supabase, 'vitrine_items'),
       resolveTable(supabase, 'ads'),
     ]);
@@ -79,6 +83,7 @@ async function fetchAllItems() {
       imagesSport,
       categoriesSport,
       sportifs,
+      livePhotos,
       moments,
       portraits,
       ads,
@@ -107,6 +112,7 @@ async function fetchAllItems() {
           isCategorySportRow
         ),
         fetchRows(supabase, sportifsTable, {}, 'created_at'),
+        fetchRows(supabase, liveTable, {}, 'created_at'),
         fetchRows(supabase, vitrineTable, { section: 'moment_fort' }, 'ordre'),
         fetchRows(
           supabase,
@@ -124,6 +130,7 @@ async function fetchAllItems() {
       images_sport: imagesSport,
       categories_sport: categoriesSport,
       sportif: sportifs,
+      live_image: livePhotos,
       moment_fort: moments,
       portrait_exclusif: portraits,
       ads,

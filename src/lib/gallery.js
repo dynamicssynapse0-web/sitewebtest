@@ -3,6 +3,7 @@ import { getImagesSportDisciplines } from './imagesSport';
 import { getAllInternationalCompetitions } from './internationalCompetitions';
 import { getAllSportifs } from './sportifsSemaine';
 import { getVitrineItems } from './vitrine';
+import { getLivePhotos } from './livePhoto';
 import { normalizeImages } from './supabase/records';
 
 function withContext(items, getContext) {
@@ -25,6 +26,7 @@ export async function getGalleryImages() {
     momentsForts,
     portraitsExclusifs,
     imagesSport,
+    livePhoto,
   ] = await Promise.all([
     getAllEvents(),
     getAllInternationalCompetitions(),
@@ -32,6 +34,7 @@ export async function getGalleryImages() {
     getVitrineItems('moment_fort'),
     getVitrineItems('portrait_exclusif'),
     getImagesSportDisciplines(),
+    getLivePhotos(),
   ]);
 
   const allImages = [
@@ -65,6 +68,16 @@ export async function getGalleryImages() {
       category: 'Images Sport',
       href: `/sports/${discipline.slug}`,
     })),
+    ...withContext(
+      livePhoto.images.length
+        ? [{ title: 'Live Photo', images: livePhoto.images }]
+        : [],
+      (item) => ({
+        title: item.title,
+        category: 'Live Photo',
+        href: '/#live-photo',
+      })
+    ),
   ];
 
   const seen = new Set();

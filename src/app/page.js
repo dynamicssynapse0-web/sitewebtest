@@ -5,8 +5,10 @@ import ExclusivePortraits from '@/components/ExclusivePortraits';
 import MomentFortSection from '@/components/MomentFortSection';
 import ImagesSportSection from '@/components/ImagesSportSection';
 import SportifsDeLaSemaine from '@/components/SportifsDeLaSemaine';
+import LivePhotoSection from '@/components/LivePhotoSection';
 import { getAds } from '@/lib/ads';
 import { getAllEvents } from '@/lib/events';
+import { getLivePhotos } from '@/lib/livePhoto';
 import { getImagesSportDisciplines } from '@/lib/imagesSport';
 import { getAllInternationalCompetitions, formatCompetitionDate } from '@/lib/internationalCompetitions';
 import { getAllSportifs } from '@/lib/sportifsSemaine';
@@ -25,6 +27,7 @@ export default async function Home() {
     momentsForts,
     portraitsExclusifs,
     imagesSport,
+    livePhoto,
     adsAccueil,
     adsCarte,
   ] = await Promise.all([
@@ -34,6 +37,7 @@ export default async function Home() {
     getMomentsForts(),
     getPortraitsExclusifs(),
     getImagesSportDisciplines(),
+    getLivePhotos(),
     getAds('accueil'),
     getAds('carte'),
   ]);
@@ -41,6 +45,8 @@ export default async function Home() {
   return (
     <main className="min-h-screen bg-gray-50">
       <Hero />
+
+      <LivePhotoSection live={livePhoto} />
 
       {adsAccueil.length > 0 ? (
         <div className="bg-gray-50 px-4 pt-8 sm:px-6">

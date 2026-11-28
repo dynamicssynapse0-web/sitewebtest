@@ -18,11 +18,13 @@ import {
   MAX_CATEGORY_IMAGES,
   parseImagesField,
 } from '@/lib/categoriesSport';
+import { MAX_LIVE_IMAGES } from '@/lib/livePhoto';
 import {
   deleteCategorySport,
   deleteEvent,
   deleteImagesSport,
   deleteInternationalCompetition,
+  deleteLiveImage,
   deleteSportif,
   deleteVitrine,
   saveAd,
@@ -31,6 +33,7 @@ import {
   saveEvent,
   saveImagesSport,
   saveInternationalCompetition,
+  saveLiveImage,
   saveSportif,
   saveVitrine,
 } from '@/app/admin/actions';
@@ -55,6 +58,14 @@ const adPlacementOptions = [
 ];
 
 const SECTIONS = [
+  {
+    key: 'live_image',
+    label: 'Live Photo',
+    hint: 'live_bilderfassung · 4 photos max · direct accueil',
+    icon: '🔴',
+    multiple: true,
+    fields: [],
+  },
   {
     key: 'international',
     label: 'Grandes compétitions',
@@ -399,6 +410,15 @@ function existingOptions(section, items) {
     }));
   }
 
+  if (section.key === 'live_image') {
+    return (items.live_image || []).map((row) => ({
+      value: existingKey(row),
+      label: `Live Photo — ${
+        toIsoDate(row.updated_at || row.created_at) || safeText(row.slug) || 'sans date'
+      }`,
+    }));
+  }
+
   if (section.key !== 'images_sport') {
     return (items[section.key] || []).map((row) => ({
       value: existingKey(row),
@@ -437,6 +457,7 @@ function actionsFor(key) {
     };
   }
   if (key === 'sportif') return { save: saveSportif, remove: deleteSportif };
+  if (key === 'live_image') return { save: saveLiveImage, remove: deleteLiveImage };
   if (key === 'ads') return { save: saveAd, remove: deleteAd };
   if (key === 'moment_fort' || key === 'portrait_exclusif') {
     return { save: saveVitrine, remove: deleteVitrine };
@@ -493,6 +514,17 @@ function itemSubtitle(section, row, clicks = 0) {
   if (section.key === 'sportif') {
     return [row.player_name, row.position, row.competition]
       .map(safeText)
+      .filter(Boolean)
+      .join(' — ');
+  }
+  if (section.key === 'live_image') {
+    const count = normalizeImages(
+      parseImagesField(row.images ?? row.photos ?? row.image ?? row.image_url)
+    ).length;
+    return [
+      `${count} photo${count > 1 ? 's' : ''} / ${MAX_LIVE_IMAGES}`,
+      toIsoDate(row.updated_at || row.created_at),
+    ]
       .filter(Boolean)
       .join(' — ');
   }
@@ -577,6 +609,7 @@ export default function AdminDashboard({ email, initial }) {
   const [newFiles, setNewFiles] = useState([]);
   const [coverFile, setCoverFile] = useState(null);
   const [coverPreview, setCoverPreview] = useState('');
+  const [newFilePreviews, setNewFilePreviews] = useState([]);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
@@ -591,12 +624,22 @@ export default function AdminDashboard({ email, initial }) {
 
   const activeSection = SECTIONS.find((section) => section.key === activeKey) || null;
 
+  // Les aperçus sont créés dans les gestionnaires d'événements (jamais pendant
+  // le rendu) et libérés quand la sélection est remplacée ou retirée.
+  function clearPendingFiles() {
+    newFilePreviews.forEach((url) => {
+      if (String(url).startsWith('blob:')) URL.revokeObjectURL(url);
+    });
+    setNewFilePreviews([]);
+    setNewFiles([]);
+  }
+
   function openSection(section) {
     setActiveKey(section.key);
     setEditingId(null);
     setSelectedExisting(NEW_ITEM_KEY);
     setForm(emptyForm(section));
-    setNewFiles([]);
+    clearPendingFiles();
     setCoverFile(null);
     setCoverPreview('');
     setNotice('');
@@ -608,7 +651,7 @@ export default function AdminDashboard({ email, initial }) {
     setEditingId(null);
     setSelectedExisting(NEW_ITEM_KEY);
     setForm({});
-    setNewFiles([]);
+    clearPendingFiles();
     setCoverFile(null);
     setCoverPreview('');
   }
@@ -621,7 +664,7 @@ export default function AdminDashboard({ email, initial }) {
       section.key === 'images_sport' ? rowOptionKey(row) : existingKey(row)
     );
     setForm(nextForm);
-    setNewFiles([]);
+    clearPendingFiles();
     setCoverFile(null);
     setCoverPreview('');
     setNotice('Élément Supabase repris avec ses photos. Vous pouvez en ajouter.');
@@ -638,7 +681,7 @@ export default function AdminDashboard({ email, initial }) {
     setSelectedExisting(NEW_ITEM_KEY);
     setEditingId(null);
     setForm(reset);
-    setNewFiles([]);
+    clearPendingFiles();
     setCoverFile(null);
     setCoverPreview('');
     setError('');
@@ -650,7 +693,7 @@ export default function AdminDashboard({ email, initial }) {
     setError('');
     setCoverFile(null);
     setCoverPreview('');
-    setNewFiles([]);
+    clearPendingFiles();
 
     if (!activeSection || key === NEW_ITEM_KEY || !key) {
       resetToNew(activeSection || SECTIONS[0]);
@@ -729,18 +772,26 @@ export default function AdminDashboard({ email, initial }) {
     if (rejected.length > 0) setError(rejected.join(' '));
     else setError('');
 
-    if (
+    const limited =
       activeSection &&
-      ['categories_sport', 'international'].includes(activeSection.key)
-    ) {
+      ['categories_sport', 'international', 'live_image'].includes(
+        activeSection.key
+      );
+    if (limited) {
+      const limit =
+        activeSection.key === 'live_image'
+          ? MAX_LIVE_IMAGES
+          : MAX_CATEGORY_IMAGES;
       const already = (form._images || []).length + newFiles.length;
-      if (already + accepted.length > MAX_CATEGORY_IMAGES) {
+      if (already + accepted.length > limit) {
         const label =
-          activeSection.key === 'international'
-            ? 'photos de galerie'
-            : 'images secondaires';
+          activeSection.key === 'live_image'
+            ? 'photos du direct'
+            : activeSection.key === 'international'
+              ? 'photos de galerie'
+              : 'images secondaires';
         setError(
-          `4 ${label} maximum (${already} déjà sélectionné${
+          `${limit} ${label} maximum (${already} déjà sélectionné${
             already > 1 ? 's' : ''
           }). Retirez-en avant d’en ajouter.`
         );
@@ -750,6 +801,8 @@ export default function AdminDashboard({ email, initial }) {
     }
 
     if (accepted.length > 0) {
+      const addedPreviews = accepted.map((file) => URL.createObjectURL(file));
+      setNewFilePreviews((previous) => [...previous, ...addedPreviews]);
       setNewFiles((previous) => [...previous, ...accepted]);
     }
     event.target.value = '';
@@ -911,11 +964,14 @@ export default function AdminDashboard({ email, initial }) {
       const isImagesSport = activeSection.key === 'images_sport';
       const isCategorySport = activeSection.key === 'categories_sport';
       const isInternational = activeSection.key === 'international';
+      const isLive = activeSection.key === 'live_image';
       const isAd = activeSection.key === 'ads';
       const hasCover = isImagesSport || isCategorySport || isInternational || isAd;
-      const uploadTitle = isCategorySport
-        ? String(form.sous_discipline || '').trim()
-        : form.title;
+      const uploadTitle = isLive
+        ? 'Live Photo'
+        : isCategorySport
+          ? String(form.sous_discipline || '').trim()
+          : form.title;
 
       if (isCategorySport) {
         if (!form.discipline) {
@@ -938,17 +994,22 @@ export default function AdminDashboard({ email, initial }) {
 
       const uploaded = isAd ? [] : await uploadFiles(activeSection, uploadTitle);
       const galleryLimit =
-        isCategorySport || isInternational
-          ? MAX_CATEGORY_IMAGES
-          : isAd
-            ? 0
-            : activeSection.multiple
-              ? 30
-              : 1;
+        isLive
+          ? MAX_LIVE_IMAGES
+          : isCategorySport || isInternational
+            ? MAX_CATEGORY_IMAGES
+            : isAd
+              ? 0
+              : activeSection.multiple
+                ? 30
+                : 1;
       const allImages = [...(form._images || []), ...uploaded].slice(
         0,
         galleryLimit
       );
+      if (isLive && allImages.length === 0) {
+        throw new Error('Ajoutez au moins une photo pour publier le direct.');
+      }
       const coverImage = hasCover
         ? await uploadCover(uploadTitle, activeSection.key)
         : '';
@@ -1036,6 +1097,16 @@ export default function AdminDashboard({ email, initial }) {
           featured: Boolean(form.featured),
           images: JSON.stringify(allImages),
         };
+      } else if (isLive) {
+        payload = {
+          id: editingId,
+          slug: form.slug || 'live-photo',
+          title: 'Live Photo',
+          alt:
+            String(form._alt || '').trim() ||
+            'Aubin Simo - Bilderfassung Live Photo',
+          images: allImages,
+        };
       } else {
         payload = {
           id: editingId,
@@ -1072,7 +1143,11 @@ export default function AdminDashboard({ email, initial }) {
         };
       });
 
-      setNotice('Enregistrement effectué.');
+      setNotice(
+        activeSection.key === 'live_image'
+          ? 'Direct publié : les photos sont visibles immédiatement sur l’accueil.'
+          : 'Enregistrement effectué.'
+      );
       setEditingId(null);
       setSelectedExisting(NEW_ITEM_KEY);
       const nextForm = emptyForm(activeSection);
@@ -1081,7 +1156,7 @@ export default function AdminDashboard({ email, initial }) {
       const kept = keptIdentity(activeSection, form);
       if (kept) nextForm[kept.field] = kept.value;
       setForm(nextForm);
-      setNewFiles([]);
+      clearPendingFiles();
       setCoverFile(null);
       setCoverPreview('');
       router.refresh();
@@ -1291,7 +1366,13 @@ export default function AdminDashboard({ email, initial }) {
               className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm sm:p-6"
             >
               <h3 className="mb-5 text-lg font-extrabold text-blue-950">
-                {editingId ? 'Modifier l’élément' : 'Nouvel élément'}
+                {activeSection.key === 'live_image'
+                  ? editingId
+                    ? 'Modifier le direct'
+                    : 'Nouveau direct photo'
+                  : editingId
+                    ? 'Modifier l’élément'
+                    : 'Nouvel élément'}
               </h3>
 
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -1300,7 +1381,9 @@ export default function AdminDashboard({ email, initial }) {
                     htmlFor="admin-existing-item"
                     className="mb-2 block text-sm font-bold text-blue-950"
                   >
-                    {activeSection.key === 'images_sport'
+                    {activeSection.key === 'live_image'
+                      ? 'Choisir un direct publié pour le modifier ou ajouter une photo…'
+                      : activeSection.key === 'images_sport'
                       ? 'Choisir une discipline existante (Supabase ou sports de base)…'
                       : activeSection.key === 'categories_sport'
                         ? 'Choisir une catégorie existante à modifier…'
@@ -1318,7 +1401,11 @@ export default function AdminDashboard({ email, initial }) {
                     onChange={applyExisting}
                     className="w-full rounded-xl border border-gray-300 bg-white px-4 py-3 text-base text-gray-900 outline-none transition focus:border-red-500 focus:ring-2 focus:ring-red-200"
                   >
-                    <option value={NEW_ITEM_KEY}>+ Créer un nouveau titre</option>
+                    <option value={NEW_ITEM_KEY}>
+                      {activeSection.key === 'live_image'
+                        ? '+ Créer un nouveau direct'
+                        : '+ Créer un nouveau titre'}
+                    </option>
                     {existingOptions(activeSection, items).map((option) => (
                       <option key={option.value} value={option.value}>
                         {option.label}
@@ -1326,7 +1413,9 @@ export default function AdminDashboard({ email, initial }) {
                     ))}
                   </select>
                   <p className="mt-1 text-xs text-gray-500">
-                    {activeSection.key === 'images_sport'
+                    {activeSection.key === 'live_image'
+                      ? 'Le direct affiché sur l’accueil est repris avec ses photos : ajoutez-en, retirez-en puis publiez. « Créer un nouveau direct » remplace le direct en cours.'
+                      : activeSection.key === 'images_sport'
                       ? 'Les disciplines publiées et les sports de base sont proposés. La sélection pré-remplit le titre, la couverture, les photos et la description.'
                       : activeSection.key === 'categories_sport'
                         ? 'La sélection pré-remplit la discipline, la couverture et les 4 photos maximum.'
@@ -1473,9 +1562,13 @@ export default function AdminDashboard({ email, initial }) {
                       htmlFor="admin-images"
                       className="mb-2 block text-sm font-bold text-blue-950"
                     >
-                      {activeSection.multiple
-                        ? 'Photos (plusieurs possibles)'
-                        : 'Photo'}
+                      {activeSection.key === 'live_image'
+                        ? `Photos du direct (${MAX_LIVE_IMAGES} maximum — ${
+                            (form._images || []).length + newFiles.length
+                          }/${MAX_LIVE_IMAGES})`
+                        : activeSection.multiple
+                          ? 'Photos (plusieurs possibles)'
+                          : 'Photo'}
                     </label>
                     <input
                       id="admin-images"
@@ -1543,21 +1636,41 @@ export default function AdminDashboard({ email, initial }) {
                 ) : null}
 
                 {newFiles.length > 0 ? (
-                  <ul className="mt-3 space-y-1 text-xs text-gray-600">
+                  <ul className="mt-3 space-y-2 text-xs text-gray-600">
                     {newFiles.map((file, index) => (
-                      <li key={`${file.name}-${index}`} className="break-words">
-                        · {file.name} (à uploader)
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setNewFiles((previous) =>
-                              previous.filter((_, position) => position !== index)
-                            )
-                          }
-                          className="ml-2 font-bold text-red-600"
-                        >
-                          retirer
-                        </button>
+                      <li
+                        key={`${file.name}-${index}`}
+                        className="flex items-center gap-3 break-words"
+                      >
+                        {newFilePreviews[index] ? (
+                          <Image
+                            src={newFilePreviews[index]}
+                            alt={`Aperçu de ${file.name}`}
+                            width={56}
+                            height={56}
+                            unoptimized
+                            className="h-14 w-14 rounded-lg object-cover"
+                          />
+                        ) : null}
+                        <span>
+                          · {file.name} (à uploader)
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const url = newFilePreviews[index];
+                              if (String(url).startsWith('blob:')) URL.revokeObjectURL(url);
+                              setNewFilePreviews((previous) =>
+                                previous.filter((_, position) => position !== index)
+                              );
+                              setNewFiles((previous) =>
+                                previous.filter((_, position) => position !== index)
+                              );
+                            }}
+                            className="ml-2 font-bold text-red-600"
+                          >
+                            retirer
+                          </button>
+                        </span>
                       </li>
                     ))}
                   </ul>
