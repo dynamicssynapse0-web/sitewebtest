@@ -11,6 +11,7 @@ import { hasValidTitle } from '@/lib/supabase/records';
 import { isCategorySportRow } from '@/lib/categoriesSport';
 import { getAdClickCounts } from '@/lib/ads';
 import { LIVE_TABLE } from '@/lib/livePhoto';
+import { CONTACTS_TABLE } from '@/lib/contacts';
 
 function isArticleOfType(type) {
   return (row) =>
@@ -31,6 +32,7 @@ const EMPTY_ITEMS = {
   portrait_exclusif: [],
   ads: [],
   adClicks: {},
+  contacts: [],
 };
 
 async function fetchRows(supabase, table, filters = {}, order, validate) {
@@ -88,6 +90,7 @@ async function fetchAllItems() {
       portraits,
       ads,
       adClicks,
+      contacts,
     ] = await Promise.all([
         fetchRows(
           supabase,
@@ -122,6 +125,7 @@ async function fetchAllItems() {
         ),
         fetchRows(supabase, adsTable, {}, 'ordre'),
         getAdClickCounts(),
+        fetchRows(supabase, CONTACTS_TABLE, { lu: false }, 'created_at'),
       ]);
 
     return {
@@ -135,6 +139,7 @@ async function fetchAllItems() {
       portrait_exclusif: portraits,
       ads,
       adClicks,
+      contacts,
     };
   } catch {
     return EMPTY_ITEMS;
@@ -200,6 +205,7 @@ export default async function AdminPage() {
     <AdminDashboard
       email={safeText(context.user?.email)}
       initial={initial}
+      unreadMessages={(initial.contacts || []).length}
     />
   );
 }

@@ -3,6 +3,7 @@
 import { revalidatePath } from 'next/cache';
 import { isAdPlacement } from '@/lib/ads';
 import { normalizeAdLink } from '@/lib/adLink';
+import { CONTACTS_TABLE } from '@/lib/contacts';
 import { getAdminContext } from '@/lib/supabase/admin';
 import { getServerSupabase } from '@/lib/supabase/server';
 import {
@@ -702,4 +703,43 @@ export async function saveAd(row) {
 
 export async function deleteAd(id) {
   return deleteItem('ads', id);
+}
+
+// Boîte de réception des formulaires publics (/contact et /annonceurs).
+export async function markContactRead(id) {
+  try {
+    const supabase = await requireAdmin();
+    const messageId = String(id ?? '');
+    if (!messageId) throw new Error('Message introuvable.');
+
+    const { error } = await supabase
+      .from(CONTACTS_TABLE)
+      .update({ lu: true })
+      .eq('id', messageId);
+
+    if (error) throw error;
+    revalidatePath('/admin/messages');
+    return { ok: true };
+  } catch (error) {
+    return failure(error);
+  }
+}
+
+export async function deleteContactMessage(id) {
+  try {
+    const supabase = await requireAdmin();
+    const messageId = String(id ?? '');
+    if (!messageId) throw new Error('Message introuvable.');
+
+    const { error } = await supabase
+      .from(CONTACTS_TABLE)
+      .delete()
+      .eq('id', messageId);
+
+    if (error) throw error;
+    revalidatePath('/admin/messages');
+    return { ok: true };
+  } catch (error) {
+    return failure(error);
+  }
 }

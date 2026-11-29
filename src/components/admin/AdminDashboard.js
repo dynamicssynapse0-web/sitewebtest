@@ -647,7 +647,7 @@ function FieldInput({ field, value, onChange }) {
   return <input {...common} type={field.type || 'text'} />;
 }
 
-export default function AdminDashboard({ email, initial }) {
+export default function AdminDashboard({ email, initial, unreadMessages = 0 }) {
   const router = useRouter();
   const [items, setItems] = useState(initial);
   const [activeKey, setActiveKey] = useState(null);
@@ -1287,6 +1287,17 @@ export default function AdminDashboard({ email, initial }) {
           </div>
           <div className="flex flex-wrap gap-3">
             <Link
+              href="/admin/messages"
+              className="rounded-full border border-white/30 bg-white/10 px-5 py-2.5 text-sm font-bold text-white transition hover:border-red-400 hover:bg-red-600"
+            >
+              Messages reçus
+              {unreadMessages > 0 ? (
+                <span className="ml-2 rounded-full bg-red-600 px-2 py-0.5 text-xs">
+                  {unreadMessages}
+                </span>
+              ) : null}
+            </Link>
+            <Link
               href="/"
               className="rounded-full border border-white/30 bg-white/10 px-5 py-2.5 text-sm font-bold text-white transition hover:border-red-400 hover:bg-red-600"
             >
@@ -1336,6 +1347,26 @@ export default function AdminDashboard({ email, initial }) {
             </div>
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <Link
+                href="/admin/messages"
+                className="flex items-center gap-4 rounded-2xl border border-red-300 bg-red-50 p-5 text-left shadow-sm transition hover:-translate-y-0.5 hover:border-red-400 hover:shadow-lg"
+              >
+                <span className="text-3xl" aria-hidden="true">
+                  ✉️
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block break-words text-base font-extrabold text-blue-950">
+                    Messages reçus
+                  </span>
+                  <span className="mt-1 block text-xs text-gray-500">
+                    {unreadMessages} message{unreadMessages > 1 ? 's' : ''} non lu
+                    {unreadMessages > 1 ? 's' : ''} · formulaires contact et annonceurs
+                  </span>
+                </span>
+                <span aria-hidden="true" className="text-xl text-red-600">
+                  →
+                </span>
+              </Link>
               {SECTIONS.map((section) => (
                 <button
                   key={section.key}

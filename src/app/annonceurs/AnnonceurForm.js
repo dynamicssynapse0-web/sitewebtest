@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { submitContactMessage } from '@/app/contact/actions';
 
 const CAMPAGNES = [
   'Bandeau accueil',
@@ -21,6 +22,42 @@ const BUDGETS = [
 
 export default function AnnonceurForm() {
   const [statut, setStatut] = useState('pret');
+  const [erreur, setErreur] = useState('');
+
+  async function handleSubmit(event) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const data = new FormData(form);
+
+    setStatut('envoi');
+    setErreur('');
+
+    try {
+      const result = await submitContactMessage({
+        source: 'annonceur',
+        nom: data.get('nom'),
+        societe: data.get('societe'),
+        email: data.get('email'),
+        telephone: data.get('telephone'),
+        type_de_campagne: data.get('type_de_campagne'),
+        budget_indicatif: data.get('budget_indicatif'),
+        message: data.get('message'),
+        gotcha: data.get('_gotcha'),
+      });
+
+      if (!result.ok) {
+        setErreur(result.error || 'L’envoi a échoué.');
+        setStatut('erreur');
+        return;
+      }
+
+      form.reset();
+      setStatut('envoye');
+    } catch {
+      setErreur('L’envoi a échoué. Réessayez ou écrivez à bilderfassung@gmail.com.');
+      setStatut('erreur');
+    }
+  }
 
   return (
     <section
@@ -34,14 +71,24 @@ export default function AnnonceurForm() {
         Décrivez votre projet : un devis personnalisé vous sera envoyé par email ou par WhatsApp.
       </p>
 
-      <form
-        action="https://formspree.io/f/xgakkrle"
-        method="POST"
-        autoComplete="off"
-        onSubmit={() => setStatut('envoi')}
-        className="flex flex-col gap-4"
-      >
-        <input type="hidden" name="_subject" value="Demande publicitaire - Bilderfassung" />
+      {statut === 'envoye' ? (
+        <div
+          role="status"
+          className="mb-6 rounded-xl border border-green-200 bg-green-50 p-4 text-sm font-semibold text-green-800"
+        >
+          Merci ! Votre demande a bien été enregistrée. Je reviens vers vous très rapidement.
+          <button
+            type="button"
+            onClick={() => setStatut('pret')}
+            className="mt-2 block text-xs font-bold text-green-900 underline"
+          >
+            Envoyer une autre demande
+          </button>
+        </div>
+      ) : null}
+
+      <form onSubmit={handleSubmit} autoComplete="off" className="flex flex-col gap-4">
+        <input type="hidden" name="_subject" value="Demande publicitaire - Bilderfassung" readOnly />
         <input
           type="text"
           name="_gotcha"
@@ -155,7 +202,7 @@ export default function AnnonceurForm() {
             id="annonceur-message"
             name="message"
             placeholder="Parlez-moi de votre campagne, de vos objectifs et de vos échéances…"
-            rows="5"
+            rows={5}
             required
             minLength={10}
             aria-describedby="annonceur-statut"
@@ -175,15 +222,16 @@ export default function AnnonceurForm() {
           id="annonceur-statut"
           role="status"
           aria-live="polite"
-          className="min-h-5 text-sm text-green-700"
+          className={`min-h-5 text-sm ${statut === 'erreur' ? 'text-red-700' : 'text-green-700'}`}
         >
-          {statut === 'envoi'
-            ? 'Envoi de votre demande en cours…'
-            : 'Votre demande est prête à être envoyée.'}
+          {statut === 'erreur'
+            ? erreur
+            : statut === 'envoi'
+              ? 'Envoi de votre demande en cours…'
+              : 'Votre demande est prête à être envoyée.'}
         </p>
         <p className="text-xs text-gray-500">
-          En cas d’échec, Formspree affichera une page d’erreur dédiée. Vous pouvez aussi utiliser
-          les liens directs ci-contre.
+          En cas de problème, écrivez à bilderfassung@gmail.com ou utilisez le lien WhatsApp ci-contre.
         </p>
       </form>
     </section>

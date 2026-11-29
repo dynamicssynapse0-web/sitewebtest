@@ -1,9 +1,42 @@
 'use client';
 
 import { useState } from 'react';
+import { submitContactMessage } from './actions';
 
 export default function ContactForm() {
-  const [statut, setStatut] = useState('');
+  const [statut, setStatut] = useState('pret');
+  const [erreur, setErreur] = useState('');
+
+  async function handleSubmit(event) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const data = new FormData(form);
+
+    setStatut('envoi');
+    setErreur('');
+
+    try {
+      const result = await submitContactMessage({
+        source: 'contact',
+        nom: data.get('nom'),
+        email: data.get('email'),
+        message: data.get('message'),
+        gotcha: data.get('_gotcha'),
+      });
+
+      if (!result.ok) {
+        setErreur(result.error || 'L’envoi a échoué.');
+        setStatut('erreur');
+        return;
+      }
+
+      form.reset();
+      setStatut('envoye');
+    } catch {
+      setErreur('L’envoi a échoué. Réessayez ou écrivez à bilderfassung@gmail.com.');
+      setStatut('erreur');
+    }
+  }
 
   return (
     <section
@@ -14,12 +47,32 @@ export default function ContactForm() {
         Envoyer un message
       </h2>
 
-      <form
-        action="https://formspree.io/f/xgakkrle"
-        method="POST"
-        onSubmit={() => setStatut('envoi')}
-        className="flex flex-col gap-4"
-      >
+      {statut === 'envoye' ? (
+        <div
+          role="status"
+          className="mb-6 rounded-xl border border-green-200 bg-green-50 p-4 text-sm font-semibold text-green-800"
+        >
+          Merci ! Votre message a bien été enregistré. Je vous répondrai dès que possible.
+          <button
+            type="button"
+            onClick={() => setStatut('pret')}
+            className="mt-2 block text-xs font-bold text-green-900 underline"
+          >
+            Envoyer un autre message
+          </button>
+        </div>
+      ) : null}
+
+      <form onSubmit={handleSubmit} autoComplete="off" className="flex flex-col gap-4">
+        <input
+          type="text"
+          name="_gotcha"
+          tabIndex={-1}
+          autoComplete="off"
+          hidden
+          aria-hidden="true"
+        />
+
         <div>
           <label htmlFor="contact-nom" className="mb-1 block text-sm font-semibold text-gray-800">
             Votre nom
@@ -60,7 +113,7 @@ export default function ContactForm() {
             id="contact-message"
             name="message"
             placeholder="Parlez-moi de votre projet…"
-            rows="5"
+            rows={5}
             required
             minLength={10}
             aria-describedby="contact-statut"
@@ -80,15 +133,16 @@ export default function ContactForm() {
           id="contact-statut"
           role="status"
           aria-live="polite"
-          className="min-h-5 text-sm text-green-700"
+          className={`min-h-5 text-sm ${statut === 'erreur' ? 'text-red-700' : 'text-green-700'}`}
         >
-          {statut === 'envoi'
-            ? 'Envoi de votre message en cours…'
-            : 'Votre message est prêt à être envoyé.'}
+          {statut === 'erreur'
+            ? erreur
+            : statut === 'envoi'
+              ? 'Envoi de votre message en cours…'
+              : 'Votre message est prêt à être envoyé.'}
         </p>
         <p className="text-xs text-gray-500">
-          En cas d’échec, Formspree affichera une page d’erreur dédiée. Vous pouvez aussi
-          utiliser les liens directs ci-contre.
+          En cas de problème, écrivez directement à bilderfassung@gmail.com ou contactez-moi sur WhatsApp.
         </p>
       </form>
     </section>
