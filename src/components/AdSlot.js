@@ -1,5 +1,6 @@
 'use client';
 
+import { useEffect, useState } from 'react';
 import Image from 'next/image';
 import { normalizeAdLink } from '@/lib/adLink';
 
@@ -7,8 +8,42 @@ import { normalizeAdLink } from '@/lib/adLink';
 // Toutes les variantes sont identifiées comme telles (« Publicité ») et les
 // liens sortants sont marqués `sponsored` pour les moteurs de recherche.
 export default function AdSlot({ ad, variant = 'banniere', className = '' }) {
+  // Le serveur filtre déjà les campagnes hors période. Ce garde-fou client
+  // garantit qu'une pub disparaît à minuit même si la page est servie depuis
+  // le cache ISR et reste ouverte dans l'onglet.
+  const [inPeriod, setInPeriod] = useState(true);
+  const dateDebut = ad?.dateDebut || '';
+  const dateFin = ad?.dateFin || '';
+
+  useEffect(() => {
+    function checkPeriod() {
+      const today = new Date().toISOString().slice(0, 10);
+      setInPeriod(
+        (!dateDebut || dateDebut <= today) && (!dateFin || dateFin >= today)
+      );
+    }
+
+    checkPeriod();
+    const now = new Date();
+    const nextMidnight = Date.UTC(
+      now.getUTCFullYear(),
+      now.getUTCMonth(),
+      now.getUTCDate() + 1
+    );
+    const midnightTimer = setTimeout(
+      checkPeriod,
+      Math.max(nextMidnight - now.getTime(), 1000)
+    );
+    const safetyTimer = setInterval(checkPeriod, 60_000);
+
+    return () => {
+      clearTimeout(midnightTimer);
+      clearInterval(safetyTimer);
+    };
+  }, [dateDebut, dateFin]);
+
   const link = normalizeAdLink(ad?.linkUrl);
-  if (!ad?.image || !link.ok) return null;
+  if (!inPeriod || !ad?.image || !link.ok) return null;
 
   function trackClick() {
     if (!ad.id) return;
