@@ -275,43 +275,54 @@ export default function LivePhotoSection({ live }) {
               </span>
             </div>
 
-            <div className="mt-5 space-y-5">
-              {archiveGroups.map((group) => (
-                <div key={group.id || group.createdAt}>
-                  <p className="mb-2 text-xs font-semibold text-blue-200/70">
-                    {formatDate(group.createdAt) || 'Direct précédent'} ·{' '}
-                    {group.photos.length} photo{group.photos.length > 1 ? 's' : ''}
-                  </p>
-                  <div className="flex gap-2 overflow-x-auto pb-1">
-                    {group.photos.map((photo, position) => (
-                      <button
-                        key={`${group.id}-${photo.src}-${position}`}
-                        type="button"
-                        data-image-protect
-                        onClick={() =>
-                          setIndex(
-                            currentPhotos.length + group.offset + position
-                          )
-                        }
-                        aria-label={`Ouvrir une photo du direct du ${formatDate(group.createdAt)}`}
-                        className="group relative h-24 w-32 shrink-0 overflow-hidden rounded-xl border border-white/10 bg-slate-900 transition hover:border-red-500/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-400"
-                      >
-                        <Image
-                          src={photo.src}
-                          alt={photo.alt}
-                          fill
-                          sizes="128px"
-                          className="object-cover transition-transform duration-500 group-hover:scale-105"
-                        />
-                        <span className="absolute inset-0 bg-gradient-to-t from-blue-950/70 to-transparent" />
-                        <span className="absolute bottom-1 left-2 text-[10px] font-bold text-white">
-                          {String(position + 1).padStart(2, '0')}
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              ))}
+            <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              {archiveGroups.map((group) => {
+                const label = formatDate(group.createdAt) || 'Direct précédent';
+                const wideFirst =
+                  group.photos.length === 1 || group.photos.length === 3;
+
+                return (
+                  <article
+                    key={group.id || group.createdAt}
+                    className="flex flex-col gap-2 rounded-2xl border border-white/10 bg-white/5 p-3 transition hover:border-red-500/50"
+                  >
+                    <p className="text-xs font-semibold text-blue-200/70">
+                      {label} · {group.photos.length} photo
+                      {group.photos.length > 1 ? 's' : ''}
+                    </p>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {group.photos.map((photo, position) => (
+                        <button
+                          key={`${group.id}-${photo.src}-${position}`}
+                          type="button"
+                          data-image-protect
+                          onClick={() =>
+                            setIndex(
+                              currentPhotos.length + group.offset + position
+                            )
+                          }
+                          aria-label={`Ouvrir la photo ${position + 1} du direct du ${label}`}
+                          className={`group relative aspect-[4/3] overflow-hidden rounded-lg border border-white/10 bg-slate-900 transition hover:border-red-500/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-400 ${
+                            wideFirst && position === 0 ? 'col-span-2' : ''
+                          }`}
+                        >
+                          <Image
+                            src={photo.src}
+                            alt={photo.alt}
+                            fill
+                            sizes="(max-width: 640px) 90vw, (max-width: 1024px) 45vw, 24vw"
+                            className="object-cover transition-transform duration-500 group-hover:scale-105"
+                          />
+                          <span className="absolute inset-0 bg-gradient-to-t from-blue-950/70 to-transparent" />
+                          <span className="absolute bottom-1 left-2 text-[10px] font-bold text-white">
+                            {String(position + 1).padStart(2, '0')}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  </article>
+                );
+              })}
             </div>
           </div>
         ) : null}
