@@ -3,7 +3,10 @@
 import { useEffect, useState } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import {
+  unstable_isUnrecognizedActionError,
+  useRouter,
+} from 'next/navigation';
 import LogoutButton from './LogoutButton';
 import { normalizeAdLink } from '@/lib/adLink';
 import { getBrowserSupabase } from '@/lib/supabase/client';
@@ -658,6 +661,7 @@ export default function AdminDashboard({ email, initial }) {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
+  const [staleDeployment, setStaleDeployment] = useState(false);
 
   // Libère l'URL temporaire de l'aperçu quand on change ou retire la couverture.
   useEffect(
@@ -677,6 +681,20 @@ export default function AdminDashboard({ email, initial }) {
     });
     setNewFilePreviews([]);
     setNewFiles([]);
+  }
+
+  // Un onglet ouvert avant un déploiement conserve d'anciens identifiants
+  // d'actions serveur. On propose alors un rechargement au lieu d'afficher
+  // l'erreur brute de Next.js.
+  function reportActionError(submitError, fallback) {
+    if (unstable_isUnrecognizedActionError(submitError)) {
+      setStaleDeployment(true);
+      setError(
+        'Le site a été mis à jour. Rechargez la page avant de réessayer.'
+      );
+      return;
+    }
+    setError(submitError?.message || fallback);
   }
 
   function openSection(section) {
@@ -997,6 +1015,7 @@ export default function AdminDashboard({ email, initial }) {
 
     setBusy(true);
     setError('');
+    setStaleDeployment(false);
     setNotice(
       newFiles.length > 0 || coverFile
         ? 'Compression des photos en cours… ne fermez pas la page.'
@@ -1207,7 +1226,7 @@ export default function AdminDashboard({ email, initial }) {
       setCoverPreview('');
       router.refresh();
     } catch (submitError) {
-      setError(submitError.message || 'Une erreur est survenue.');
+      reportActionError(submitError, 'Une erreur est survenue.');
     } finally {
       setBusy(false);
     }
@@ -1220,6 +1239,7 @@ export default function AdminDashboard({ email, initial }) {
     setBusy(true);
     setNotice('');
     setError('');
+    setStaleDeployment(false);
 
     try {
       const { remove } = actionsFor(section.key);
@@ -1246,7 +1266,7 @@ export default function AdminDashboard({ email, initial }) {
       }
       router.refresh();
     } catch (deleteError) {
-      setError(deleteError.message || 'Suppression impossible.');
+      reportActionError(deleteError, 'Suppression impossible.');
     } finally {
       setBusy(false);
     }
@@ -1287,12 +1307,21 @@ export default function AdminDashboard({ email, initial }) {
           </p>
         ) : null}
         {error ? (
-          <p
+          <div
             role="alert"
-            className="mb-5 rounded-xl border border-red-200 bg-red-50 p-4 text-sm font-semibold text-red-700"
+            className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm font-semibold text-red-700"
           >
-            {error}
-          </p>
+            <span>{error}</span>
+            {staleDeployment ? (
+              <button
+                type="button"
+                onClick={() => window.location.reload()}
+                className="rounded-full bg-red-600 px-4 py-2 text-xs font-bold text-white transition hover:bg-red-700"
+              >
+                Recharger la page
+              </button>
+            ) : null}
+          </div>
         ) : null}
 
         {!activeSection ? (
