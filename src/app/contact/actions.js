@@ -7,7 +7,7 @@ import { errorText } from '@/lib/supabase/serialization';
 
 // Endpoint Formspree : surchargeable via FORMSPREE_ENDPOINT dans .env.local.
 const FORMSPREE_ENDPOINT = String(
-  process.env.FORMSPREE_ENDPOINT || 'https://formspree.io/f/xgakkrle'
+  process.env.FORMSPREE_ENDPOINT || 'https://formspree.io/f/mwlodewv'
 ).trim();
 
 function text(value, max) {
