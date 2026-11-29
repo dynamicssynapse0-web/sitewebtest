@@ -51,17 +51,20 @@ function isCurrentlyPublished(ad, today) {
 
 // Lecture publique : les lignes inactives ou hors période sont filtrées ici
 // aussi, pour rester correctes même si les policies RLS sont assouplies.
-export async function getAds(placement) {
+async function fetchAds(placement) {
   const supabase = getPublicSupabase();
-  if (!supabase || !isAdPlacement(placement)) return [];
+  if (!supabase) return [];
 
   try {
-    const { data, error } = await supabase
+    let query = supabase
       .from(await resolveTable(supabase, 'ads'))
       .select('*')
-      .eq('placement', placement)
       .eq('active', true)
       .order('ordre', { ascending: true });
+
+    if (placement) query = query.eq('placement', placement);
+
+    const { data, error } = await query;
 
     if (error || !Array.isArray(data)) return [];
 
@@ -72,6 +75,17 @@ export async function getAds(placement) {
   } catch {
     return [];
   }
+}
+
+export async function getAds(placement) {
+  if (!isAdPlacement(placement)) return [];
+  return fetchAds(placement);
+}
+
+// Toutes les campagnes en ligne, quel que soit leur emplacement : utilisé par
+// l'accueil pour afficher les pubs même quand elles sont destinées à une fiche.
+export async function getAllAds() {
+  return fetchAds(null);
 }
 
 export async function getAdClickCounts() {

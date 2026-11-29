@@ -6,7 +6,7 @@ import MomentFortSection from '@/components/MomentFortSection';
 import ImagesSportSection from '@/components/ImagesSportSection';
 import SportifsDeLaSemaine from '@/components/SportifsDeLaSemaine';
 import LivePhotoSection from '@/components/LivePhotoSection';
-import { getAds } from '@/lib/ads';
+import { getAllAds } from '@/lib/ads';
 import { getAllEvents } from '@/lib/events';
 import { getLivePhotos } from '@/lib/livePhoto';
 import { getImagesSportDisciplines } from '@/lib/imagesSport';
@@ -28,8 +28,7 @@ export default async function Home() {
     portraitsExclusifs,
     imagesSport,
     livePhoto,
-    adsAccueil,
-    adsCarte,
+    toutesLesPubs,
   ] = await Promise.all([
     getAllEvents(),
     getAllInternationalCompetitions(),
@@ -38,9 +37,13 @@ export default async function Home() {
     getPortraitsExclusifs(),
     getImagesSportDisciplines(),
     getLivePhotos(),
-    getAds('accueil'),
-    getAds('carte'),
+    getAllAds(),
   ]);
+
+  // L'accueil affiche toutes les campagnes en ligne, même celles marquées
+  // « fiche événement » ou « fiche compétition » dans l'admin.
+  const adsAccueil = toutesLesPubs.filter((ad) => ad.placement === 'accueil');
+  const adsCarte = toutesLesPubs.filter((ad) => ad.placement !== 'accueil');
 
   return (
     <main className="min-h-screen bg-gray-50">
